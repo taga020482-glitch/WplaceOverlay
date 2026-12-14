@@ -1,37 +1,42 @@
-package pixeloverlay.app
+package aidraw.app
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.util.Base64
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.widget.Button
-import android.widget.ImageView
+import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
-    private var wm: WindowManager? = null
-    private var overlayRoot: LinearLayout? = null
-    private var imageView: ImageView? = null
-    private var sourceBitmap: Bitmap? = null
-    private var gridCols = 48
-    private var overlaySizePx = 560
-    private var isLocked = false
+    companion object {
+        var selectedPhoto: Bitmap? = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,125 +48,106 @@ class MainActivity : AppCompatActivity() {
         layout.setBackgroundColor(0xFF080B12.toInt())
 
         val title = TextView(this)
-        title.text = "PIXEL STENCIL // WPLACE"
+        title.text = "AI AUTO DRAW // PHOTO + AI"
         title.textSize = 20f
         title.setTextColor(0xFF00FF88.toInt())
         title.setPadding(0, 0, 0, 24)
 
-        val btnPerm = Button(this)
-        btnPerm.text = "1. Разрешить показ поверх окон"
-        btnPerm.setOnClickListener {
+        val btnAcc = Button(this)
+        btnAcc.text = "1. Включить службу рисования"
+        btnAcc.setOnClickListener {
+            Toast.makeText(this, "Найди 'AI Auto Draw' и включи!", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        val btnOverlay = Button(this)
+        btnOverlay.text = "2. Разрешить пульт поверх окон"
+        btnOverlay.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             } else {
-                Toast.makeText(this, "Разрешение уже включено!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Уже разрешено!", Toast.LENGTH_SHORT).show()
             }
         }
 
-        val btnPick = Button(this)
-        btnPick.text = "2. Выбрать картинку из галереи"
-        btnPick.setOnClickListener {
+        val btnPhoto = Button(this)
+        btnPhoto.text = "3. Выбрать фото из галереи"
+        btnPhoto.setOnClickListener {
             val i = Intent(Intent.ACTION_GET_CONTENT)
             i.type = "image/*"
             @Suppress("DEPRECATION")
-            startActivityForResult(Intent.createChooser(i, "Выбери арт для трафарета"), 505)
+            startActivityForResult(Intent.createChooser(i, "Выбери фото для рисования"), 808)
         }
 
-        val btnStart = Button(this)
-        btnStart.text = "3. Вывести трафарет поверх браузера"
-        btnStart.setOnClickListener {
+        val btnLaunch = Button(this)
+        btnLaunch.text = "4. Вывести пульт на экран"
+        btnLaunch.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Сначала нажми кнопку 1!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Сначала нажми кнопку 2!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (sourceBitmap == null) {
-                sourceBitmap = createDefaultHeartBitmap()
+            val srv = DrawAccessibilityService.instance
+            if (srv == null) {
+                Toast.makeText(this, "Сначала включи службу в кнопке 1!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-            showStencilOverlay()
+            srv.showDrawPanel()
             moveTaskToBack(true)
         }
 
         layout.addView(title)
-        layout.addView(btnPerm)
-        layout.addView(btnPick)
-        layout.addView(btnStart)
+        layout.addView(btnAcc)
+        layout.addView(btnOverlay)
+        layout.addView(btnPhoto)
+        layout.addView(btnLaunch)
         setContentView(layout)
     }
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 505 && resultCode == RESULT_OK && data?.data != null) {
+        if (requestCode == 808 && resultCode == RESULT_OK && data?.data != null) {
             try {
                 val stream = contentResolver.openInputStream(data.data!!)
                 val bmp = BitmapFactory.decodeStream(stream)
                 if (bmp != null) {
-                    sourceBitmap = bmp
-                    Toast.makeText(this, "Картинка загружена! Жми кнопку 3", Toast.LENGTH_SHORT).show()
-                    refreshPixelArt()
+                    selectedPhoto = bmp
+                    Toast.makeText(this, "Фото загружено! Жми кнопку 4 и затем «По фото»", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this, "Ошибка загрузки фото", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Ошибка чтения фото", Toast.LENGTH_SHORT).show()
             }
         }
     }
-private fun createDefaultHeartBitmap(): Bitmap {
-        val b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        val p = Paint()
-        p.color = Color.parseColor("#FF2A55")
-        c.drawCircle(5f, 6f, 4f, p)
-        c.drawCircle(11f, 6f, 4f, p)
-        c.drawRect(3f, 6f, 13f, 11f, p)
-        c.drawRect(5f, 11f, 11f, 13f, p)
-        c.drawRect(7f, 13f, 9f, 15f, p)
-        return b
+}class DrawAccessibilityService : AccessibilityService() {
+    companion object {
+        var instance: DrawAccessibilityService? = null
     }
 
-    private fun buildPixelatedWithGrid(src: Bitmap, cols: Int): Bitmap {
-        val ratio = src.height.toFloat() / src.width.toFloat().coerceAtLeast(1f)
-        val rows = (cols * ratio).toInt().coerceIn(8, 160)
-        val small = Bitmap.createScaledBitmap(src, cols, rows, false)
+    private var wm: WindowManager? = null
+    private var panelView: LinearLayout? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var isDrawing = false
 
-        val cell = 12
-        val outW = cols * cell
-        val outH = rows * cell
-        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-
-        val pixelated = Bitmap.createScaledBitmap(small, outW, outH, false)
-        canvas.drawBitmap(pixelated, 0f, 0f, null)
-
-        val gridPaint = Paint()
-        gridPaint.color = Color.argb(95, 255, 255, 255)
-        gridPaint.strokeWidth = 1f
-
-        for (x in 0..cols) {
-            val px = x * cell.toFloat()
-            canvas.drawLine(px, 0f, px, outH.toFloat(), gridPaint)
-        }
-        for (y in 0..rows) {
-            val py = y * cell.toFloat()
-            canvas.drawLine(0f, py, outW.toFloat(), py, gridPaint)
-        }
-        return out
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
     }
 
-    private fun refreshPixelArt() {
-        val src = sourceBitmap ?: return
-        val iv = imageView ?: return
-        val art = buildPixelatedWithGrid(src, gridCols)
-        iv.setImageBitmap(art)
-        val ratio = art.height.toFloat() / art.width.toFloat().coerceAtLeast(1f)
-        iv.layoutParams = LinearLayout.LayoutParams(overlaySizePx, (overlaySizePx * ratio).toInt())
-    }private fun showStencilOverlay() {
-        if (overlayRoot != null) {
-            refreshPixelArt()
-            return
-        }
-        val wManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        wm = wManager
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() { isDrawing = false }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        isDrawing = false
+        instance = null
+        panelView?.let { try { wm?.removeView(it) } catch (e: Exception) {} }
+    }
+
+    fun showDrawPanel() {
+        if (panelView != null) return
+        val wManager = wm ?: return
         val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -170,129 +156,292 @@ private fun createDefaultHeartBitmap(): Bitmap {
         }
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            (resources.displayMetrics.widthPixels * 0.88).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             flag,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         )
-        params.gravity = Gravity.TOP or Gravity.START
-        params.x = 120
-        params.y = 260
+        params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        params.y = 85
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
+        val bg = GradientDrawable()
+        bg.setColor(0xE60B0F1A.toInt())
+        bg.cornerRadius = 26f
+        bg.setStroke(3, 0xFF00FF88.toInt())
 
-        val barBg = GradientDrawable()
-        barBg.setColor(0xDD101422.toInt())
-        barBg.cornerRadius = 20f
-        barBg.setStroke(2, 0xFF00FF88.toInt())
+        val container = LinearLayout(this)
+        container.orientation = LinearLayout.VERTICAL
+        container.background = bg
+        container.setPadding(22, 16, 22, 16)
 
-        val topBar = LinearLayout(this)
-        topBar.orientation = LinearLayout.HORIZONTAL
-        topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.background = barBg
-        topBar.setPadding(12, 6, 12, 6)
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
 
-        val dragHandle = TextView(this)
-        dragHandle.text = "✥"
-        dragHandle.textSize = 16f
-        dragHandle.setTextColor(0xFF00FF88.toInt())
-        dragHandle.setPadding(8, 4, 14, 4)
+        val title = TextView(this)
+        title.text = "AI ARTIST (перетащи)"
+        title.textSize = 12f
+        title.setTextColor(0xFF00FF88.toInt())
+        title.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
-        val btnMinus = Button(this)
-        btnMinus.text = "-"
-        btnMinus.setOnClickListener {
-            overlaySizePx = (overlaySizePx - 45).coerceAtLeast(180)
-            refreshPixelArt()
+        var minimized = false
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+
+        val btnMin = Button(this)
+        btnMin.text = "-"
+        btnMin.setOnClickListener {
+            minimized = !minimized
+            body.visibility = if (minimized) View.GONE else View.VISIBLE
+            btnMin.text = if (minimized) "+" else "-"
         }
 
-        val btnPlus = Button(this)
-        btnPlus.text = "+"
-        btnPlus.setOnClickListener {
-            overlaySizePx = (overlaySizePx + 45).coerceAtMost(980)
-            refreshPixelArt()
-        }
-
-        val btnGrid = Button(this)
-        btnGrid.text = "Px:$gridCols"
-        btnGrid.setOnClickListener {
-            gridCols = if (gridCols == 32) 48 else if (gridCols == 48) 64 else if (gridCols == 64) 96 else 32
-            btnGrid.text = "Px:$gridCols"
-            refreshPixelArt()
-        }
-
-        val btnLock = Button(this)
-        btnLock.text = "🔓"
-        btnLock.setOnClickListener {
-            isLocked = !isLocked
-            if (isLocked) {
-                btnLock.text = "🔒"
-                params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                Toast.makeText(this, "Трафарет зафиксирован: можно кликать сквозь него!", Toast.LENGTH_SHORT).show()
-            } else {
-                btnLock.text = "🔓"
-                params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            }
-            wManager.updateViewLayout(root, params)
-        }
-
-        val btnClose = Button(this)
-        btnClose.text = "✕"
-        btnClose.setOnClickListener {
-            wManager.removeView(root)
-            overlayRoot = null
-            imageView = null
-        }
-
-        topBar.addView(dragHandle)
-        topBar.addView(btnMinus)
-        topBar.addView(btnPlus)
-        topBar.addView(btnGrid)
-        topBar.addView(btnLock)
-        topBar.addView(btnClose)
-
-        val alphaSeek = SeekBar(this)
-        alphaSeek.max = 90
-        alphaSeek.progress = 55
-
-        val iv = ImageView(this)
-        iv.alpha = 0.55f
-        iv.scaleType = ImageView.ScaleType.FIT_XY
-        imageView = iv
-
-        alphaSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                iv.alpha = (progress.coerceAtLeast(10)) / 100f
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        header.addView(title)
+        header.addView(btnMin)
 
         var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
-        val dragListener = View.OnTouchListener { _, e ->
-            if (isLocked) return@OnTouchListener false
+        header.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_DOWN) {
-                ix = params.x; iy = params.y; tx = e.rawX; ty = e.rawY
-                true
+                ix = params.x; iy = params.y; tx = e.rawX; ty = e.rawY; true
             } else if (e.action == MotionEvent.ACTION_MOVE) {
                 params.x = ix + (e.rawX - tx).toInt()
                 params.y = iy + (e.rawY - ty).toInt()
-                wManager.updateViewLayout(root, params)
+                wManager.updateViewLayout(container, params)
                 true
-            } else {
-                false
+            } else false
+        }
+
+        val input = EditText(this)
+        input.hint = "Промпт (если без фото)..."
+        input.setHintTextColor(0xFF778899.toInt())
+        input.setTextColor(Color.WHITE)
+        input.textSize = 13f
+
+        val btnRow = LinearLayout(this)
+        btnRow.orientation = LinearLayout.HORIZONTAL
+
+        val btnPhotoDraw = Button(this)
+        btnPhotoDraw.text = "По фото"
+        btnPhotoDraw.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        btnPhotoDraw.setOnClickListener {
+            val bmp = MainActivity.selectedPhoto
+            if (bmp == null) {
+                Toast.makeText(this, "Сначала выбери фото в приложении!", Toast.LENGTH_SHORT).show()
+            } else if (!isDrawing) {
+                isDrawing = true
+                minimized = true
+                body.visibility = View.GONE
+                btnMin.text = "+"
+                title.text = "AI: Сканирую контуры фото..."
+                tracePhotoAndDraw(bmp, title)
             }
         }
-        dragHandle.setOnTouchListener(dragListener)
-        iv.setOnTouchListener(dragListener)
 
-        root.addView(topBar)
-        root.addView(alphaSeek)
-        root.addView(iv)
+        val btnAiDraw = Button(this)
+        btnAiDraw.text = "Промпт"
+        btnAiDraw.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        btnAiDraw.setOnClickListener {
+            val prompt = input.text.toString().trim()
+            if (prompt.isEmpty()) {
+                Toast.makeText(this, "Впиши текст промпта!", Toast.LENGTH_SHORT).show()
+            } else if (!isDrawing) {
+                isDrawing = true
+                minimized = true
+                body.visibility = View.GONE
+                btnMin.text = "+"
+                title.text = "AI: Строю рисунок..."
+                generateAndDraw(prompt, title)
+            }
+        }
 
-        wManager.addView(root, params)
-        overlayRoot = root
-        refreshPixelArt()
+        val btnStop = Button(this)
+        btnStop.text = "Стоп"
+        btnStop.setOnClickListener {
+            isDrawing = false
+            title.text = "AI ARTIST (стоп)"
+        }
+
+        val btnClose = Button(this)
+        btnClose.text = "X"
+        btnClose.setOnClickListener {
+            isDrawing = false
+            wManager.removeView(container)
+            panelView = null
+        }
+
+        btnRow.addView(btnPhotoDraw)
+        btnRow.addView(btnAiDraw)
+        btnRow.addView(btnStop)
+        btnRow.addView(btnClose)
+
+        body.addView(input)
+        body.addView(btnRow)
+
+        container.addView(header)
+        container.addView(body)
+        wManager.addView(container, params)
+        panelView = container
+    }private fun tracePhotoAndDraw(src: Bitmap, titleView: TextView) {
+        Thread {
+            try {
+                val grid = 64
+                val ratio = src.height.toFloat() / src.width.toFloat().coerceAtLeast(1f)
+                val rows = (grid * ratio).toInt().coerceIn(24, 90)
+                val scaled = Bitmap.createScaledBitmap(src, grid, rows, true)
+
+                val gray = Array(rows) { y ->
+                    IntArray(grid) { x ->
+                        val c = scaled.getPixel(x, y)
+                        (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100
+                    }
+                }
+
+                val edge = Array(rows) { BooleanArray(grid) }
+                for (y in 1 until rows - 1) {
+                    for (x in 1 until grid - 1) {
+                        val dx = abs(gray[y][x + 1] - gray[y][x - 1])
+                        val dy = abs(gray[y + 1][x] - gray[y - 1][x])
+                        if (dx + dy > 38) edge[y][x] = true
+                    }
+                }
+
+                val strokes = JSONArray()
+                val visited = Array(rows) { BooleanArray(grid) }
+                val dirs = arrayOf(
+                    intArrayOf(1, 0), intArrayOf(1, 1), intArrayOf(0, 1), intArrayOf(-1, 1),
+                    intArrayOf(-1, 0), intArrayOf(-1, -1), intArrayOf(0, -1), intArrayOf(1, -1)
+                )
+
+                for (y in 1 until rows - 1) {
+                    for (x in 1 until grid - 1) {
+                        if (edge[y][x] && !visited[y][x]) {
+                            val line = JSONArray()
+                            var cx = x
+                            var cy = y
+                            while (true) {
+                                visited[cy][cx] = true
+                                val pt = JSONArray()
+                                pt.put(cx.toDouble() / grid.toDouble())
+                                pt.put(cy.toDouble() / rows.toDouble())
+                                line.put(pt)
+
+                                var found = false
+                                for (d in dirs) {
+                                    val nx = cx + d[0]
+                                    val ny = cy + d[1]
+                                    if (nx in 1 until grid - 1 && ny in 1 until rows - 1 && edge[ny][nx] && !visited[ny][nx]) {
+                                        cx = nx
+                                        cy = ny
+                                        found = true
+                                        break
+                                    }
+                                }
+                                if (!found || line.length() >= 18) break
+                            }
+                            if (line.length() >= 2) strokes.put(line)
+                        }
+                    }
+                }
+                executeStrokesOnScreen(strokes, 0, titleView)
+            } catch (e: Exception) {
+                handler.post {
+                    isDrawing = false
+                    titleView.text = "AI: Ошибка обработки фото"
+                }
+            }
+        }.start()
+    }
+
+    private fun generateAndDraw(prompt: String, titleView: TextView) {
+        Thread {
+            try {
+                val apiUrl = String(Base64.decode("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
+                val key = "sk_qwKV6FlQMuxpw187l4w9dZsXyCjCezyA"
+                val sys = "Ты художник-иллюстратор. Разбей рисунок '$prompt' на 18-25 плавных векторных штрихов в координатах от 0.15 до 0.85. " +
+                    "Верни ТОЛЬКО JSON-массив штрихов без markdown: " +
+                    "[[[x1,y1],[x2,y2],[x3,y3]], [[x1,y1],[x2,y2]]]."
+
+                val body = JSONObject()
+                body.put("model", "openai-fast")
+                body.put("reasoning_effort", "none")
+                body.put("max_tokens", 1200)
+                val msgs = JSONArray()
+                val m1 = JSONObject(); m1.put("role", "system"); m1.put("content", sys); msgs.put(m1)
+                val m2 = JSONObject(); m2.put("role", "user"); m2.put("content", "Нарисуй: $prompt"); msgs.put(m2)
+                body.put("messages", msgs)
+
+                val conn = URL(apiUrl).openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Authorization", "Bearer $key")
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+                conn.connectTimeout = 15000
+                conn.readTimeout = 20000
+
+                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                val respStr = conn.inputStream.bufferedReader().readText()
+                val content = JSONObject(respStr).getJSONArray("choices").getJSONObject(0)
+                    .getJSONObject("message").getString("content")
+                    .replace("```json", "").replace("```", "").trim()
+
+                val strokes = JSONArray(content)
+                executeStrokesOnScreen(strokes, 0, titleView)
+            } catch (e: Exception) {
+                handler.post {
+                    isDrawing = false
+                    titleView.text = "AI: Ошибка генерации"
+                }
+            }
+        }.start()
+    }
+
+    private fun executeStrokesOnScreen(strokes: JSONArray, index: Int, titleView: TextView) {
+        if (!isDrawing || index >= strokes.length()) {
+            handler.post {
+                isDrawing = false
+                titleView.text = "AI: Рисунок готов!"
+            }
+            return
+        }
+
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val boxSize = w * 0.72f
+        val offsetX = (w - boxSize) * 0.5f
+        val offsetY = (h - boxSize) * 0.5f
+
+        val pts = strokes.optJSONArray(index)
+        if (pts == null || pts.length() < 2) {
+            executeStrokesOnScreen(strokes, index + 1, titleView)
+            return
+        }
+
+        val path = Path()
+        for (i in 0 until pts.length()) {
+            val pt = pts.optJSONArray(i) ?: continue
+            val nx = pt.optDouble(0, 0.5).toFloat().coerceIn(0.05f, 0.95f)
+            val ny = pt.optDouble(1, 0.5).toFloat().coerceIn(0.05f, 0.95f)
+            val sx = offsetX + nx * boxSize
+            val sy = offsetY + ny * boxSize
+            if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+        }
+
+        val dur = (pts.length() * 45L).coerceIn(80L, 450L)
+        val strokeDesc = GestureDescription.StrokeDescription(path, 0, dur)
+        val gesture = GestureDescription.Builder().addStroke(strokeDesc).build()
+
+        handler.post {
+            titleView.text = "AI: Линия ${index + 1}/${strokes.length()}"
+            dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    handler.postDelayed({ executeStrokesOnScreen(strokes, index + 1, titleView) }, 75)
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    handler.postDelayed({ executeStrokesOnScreen(strokes, index + 1, titleView) }, 75)
+                }
+            }, null)
+        }
     }
 }

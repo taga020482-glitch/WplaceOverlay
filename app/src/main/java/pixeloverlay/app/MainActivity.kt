@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         layout.setBackgroundColor(0xFF080B12.toInt())
 
         val title = TextView(this)
-        title.text = "AI AUTO DRAW V3 // PRO PORTRAIT"
+        title.text = "AI AUTO DRAW // 10000 UNLIMITED"
         title.textSize = 18f
         title.setTextColor(0xFF00FF88.toInt())
         title.setPadding(0, 0, 0, 24)
@@ -303,7 +303,7 @@ class MainActivity : AppCompatActivity() {
         header.gravity = Gravity.CENTER_VERTICAL
 
         val title = TextView(this)
-        title.text = "AI ARTIST V3 (перетащи)"
+        title.text = "AI ARTIST // UNLIMITED (перетащи)"
         title.textSize = 12f
         title.setTextColor(0xFF00FF88.toInt())
         title.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -407,7 +407,7 @@ class MainActivity : AppCompatActivity() {
                 minimized = true
                 body.visibility = View.GONE
                 btnMin.text = "+"
-                title.text = "AI: Авто-контраст и поиск черт..."
+                title.text = "AI: Сканирую все линии..."
                 processPhotoAndDraw(file, title)
             }
         }
@@ -485,10 +485,10 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@Thread
-                val maxSide = if (detailLevel == 0) 130 else if (detailLevel == 1) 190 else 250
+                val maxSide = if (detailLevel == 0) 160 else if (detailLevel == 1) 240 else 320
                 val isTall = src.height >= src.width
-                val grid = if (isTall) (maxSide * (src.width.toFloat() / src.height.toFloat())).toInt().coerceAtLeast(70) else maxSide
-                val rows = if (isTall) maxSide else (maxSide * (src.height.toFloat() / src.width.toFloat())).toInt().coerceAtLeast(70)
+                val grid = if (isTall) (maxSide * (src.width.toFloat() / src.height.toFloat())).toInt().coerceAtLeast(90) else maxSide
+                val rows = if (isTall) maxSide else (maxSide * (src.height.toFloat() / src.width.toFloat())).toInt().coerceAtLeast(90)
 
                 val scaled = Bitmap.createScaledBitmap(src, grid, rows, true)
                 src.recycle()
@@ -563,21 +563,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    var thresh = if (detailLevel == 2) 48 else if (detailLevel == 1) 68 else 90
-                    var edge = Array(rows) { BooleanArray(grid) }
-                    for (attempt in 0..4) {
-                        edge = Array(rows) { BooleanArray(grid) }
-                        var countPts = 0
-                        for (y in 1 until rows - 1) {
-                            for (x in 1 until grid - 1) {
-                                if (gradMap[y][x] > thresh) {
-                                    edge[y][x] = true
-                                    countPts++
-                                }
-                            }
+                    val thresh = if (detailLevel == 2) 18 else if (detailLevel == 1) 28 else 42
+                    val edge = Array(rows) { BooleanArray(grid) }
+                    for (y in 1 until rows - 1) {
+                        for (x in 1 until grid - 1) {
+                            if (gradMap[y][x] > thresh) edge[y][x] = true
                         }
-                        if (countPts >= (grid * rows) / 14 || thresh <= 18) break
-                        thresh = (thresh * 0.72).toInt()
                     }
 
                     val visited = Array(rows) { BooleanArray(grid) }
@@ -606,7 +597,7 @@ class MainActivity : AppCompatActivity() {
                                             cx = nx; cy = ny; found = true; break
                                         }
                                     }
-                                    if (!found || line.length() >= 80) break
+                                    if (!found || line.length() >= 10000) break
                                 }
                                 if (line.length() >= 2) colorBuckets[cIdx].put(line)
                             }
@@ -618,6 +609,7 @@ class MainActivity : AppCompatActivity() {
                 for (c in 0..5) {
                     val bucket = colorBuckets[c]
                     for (i in 0 until bucket.length()) {
+                        if (coloredStrokes.length() >= 10000) break
                         val obj = JSONObject()
                         obj.put("c", c)
                         obj.put("pts", bucket.getJSONArray(i))
@@ -710,7 +702,7 @@ class MainActivity : AppCompatActivity() {
         var index = startIndex
 
         fun stepNext() {
-            if (!isDrawing || index >= strokes.length()) {
+            if (!isDrawing || index >= strokes.length() || index >= 10000) {
                 handler.post {
                     isDrawing = false
                     titleView.text = "AI: Готово (" + strokes.length() + " лин.)!"
@@ -782,7 +774,7 @@ class MainActivity : AppCompatActivity() {
 
             val baseMs = if (speedLevel == 0) 20L else if (speedLevel == 1) 9L else 4L
             val pauseMs = if (speedLevel == 0) 25L else if (speedLevel == 1) 10L else 3L
-            val dur = (valid * baseMs).coerceIn(20L, 360L)
+            val dur = (valid * baseMs).coerceIn(20L, 10000L)
             val strokeDesc = GestureDescription.StrokeDescription(path, 0, dur)
             val gesture = GestureDescription.Builder().addStroke(strokeDesc).build()
 

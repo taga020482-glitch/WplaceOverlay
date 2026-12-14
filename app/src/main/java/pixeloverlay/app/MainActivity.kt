@@ -29,15 +29,13 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
-    companion object {
-        var selectedPhoto: Bitmap? = null
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -56,27 +54,42 @@ class MainActivity : AppCompatActivity() {
         val btnAcc = Button(this)
         btnAcc.text = "1. Включить службу рисования"
         btnAcc.setOnClickListener {
-            Toast.makeText(this, "Найди 'AI Auto Draw' и включи!", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            try {
+                Toast.makeText(this, "Найди 'AI Auto Draw' и включи!", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Открой Настройки -> Спец. возможности", Toast.LENGTH_SHORT).show()
+            }
         }
 
         val btnOverlay = Button(this)
         btnOverlay.text = "2. Разрешить пульт поверх окон"
         btnOverlay.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else {
-                Toast.makeText(this, "Уже разрешено!", Toast.LENGTH_SHORT).show()
+            try {
+                if (!Settings.canDrawOverlays(this)) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } else {
+                    Toast.makeText(this, "Уже разрешено!", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Разреши показ поверх окон в настройках", Toast.LENGTH_SHORT).show()
             }
         }
 
         val btnPhoto = Button(this)
         btnPhoto.text = "3. Выбрать фото из галереи"
         btnPhoto.setOnClickListener {
-            val i = Intent(Intent.ACTION_GET_CONTENT)
-            i.type = "image/*"
-            @Suppress("DEPRECATION")
-            startActivityForResult(Intent.createChooser(i, "Выбери фото для рисования"), 808)
+            try {
+                val i = Intent(Intent.ACTION_PICK)
+                i.type = "image/*"
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, 808)
+            } catch (e: Exception) {
+                val i2 = Intent(Intent.ACTION_GET_CONTENT)
+                i2.type = "image/*"
+                @Suppress("DEPRECATION")
+                startActivityForResult(i2, 808)
+            }
         }
 
         val btnLaunch = Button(this)
@@ -107,16 +120,36 @@ class MainActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 808 && resultCode == RESULT_OK && data?.data != null) {
-            try {
-                val stream = contentResolver.openInputStream(data.data!!)
-                val bmp = BitmapFactory.decodeStream(stream)
-                if (bmp != null) {
-                    selectedPhoto = bmp
-                    Toast.makeText(this, "Фото загружено! Жми кнопку 4 и затем «По фото»", Toast.LENGTH_LONG).show()
+            val uri = data.data!!
+            Thread {
+                try {
+                    val optsBounds = BitmapFactory.Options()
+                    optsBounds.inJustDecodeBounds = true
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, optsBounds) }
+
+                    var sample = 1
+                    while (optsBounds.outWidth / sample > 512 || optsBounds.outHeight / sample > 512) {
+                        sample *= 2
+                    }
+
+                    val opts = BitmapFactory.Options()
+                    opts.inSampleSize = sample
+                    val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+
+                    if (bmp != null) {
+                        val outFile = File(cacheDir, "selected_art.png")
+                        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
+                        bmp.recycle()
+                        runOnUiThread {
+                            Toast.makeText(this, "Фото готово! Жми кнопку 4 и затем «По фото»", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this, "Ошибка фото: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            } catch (e: Exception) {
-                Toast.makeText(this, "Ошибка чтения фото", Toast.LENGTH_SHORT).show()
-            }
+            }.start()
         }
     }
 }class DrawAccessibilityService : AccessibilityService() {
@@ -225,16 +258,16 @@ class MainActivity : AppCompatActivity() {
         btnPhotoDraw.text = "По фото"
         btnPhotoDraw.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnPhotoDraw.setOnClickListener {
-            val bmp = MainActivity.selectedPhoto
-            if (bmp == null) {
-                Toast.makeText(this, "Сначала выбери фото в приложении!", Toast.LENGTH_SHORT).show()
+            val file = File(cacheDir, "selected_art.png")
+            if (!file.exists()) {
+                Toast.makeText(this, "Сначала выбери фото в кнопке 3!", Toast.LENGTH_SHORT).show()
             } else if (!isDrawing) {
                 isDrawing = true
                 minimized = true
                 body.visibility = View.GONE
                 btnMin.text = "+"
-                title.text = "AI: Сканирую контуры фото..."
-                tracePhotoAndDraw(bmp, title)
+                title.text = "AI: Сканирую контуры..."
+                tracePhotoAndDraw(file, title)
             }
         }
 
@@ -257,6 +290,7 @@ class MainActivity : AppCompatActivity() {
 
         val btnStop = Button(this)
         btnStop.text = "Стоп"
+        btnStop.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnStop.setOnClickListener {
             isDrawing = false
             title.text = "AI ARTIST (стоп)"
@@ -266,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         btnClose.text = "X"
         btnClose.setOnClickListener {
             isDrawing = false
-            wManager.removeView(container)
+            try { wManager.removeView(container) } catch (e: Exception) {}
             panelView = null
         }
 
@@ -282,13 +316,16 @@ class MainActivity : AppCompatActivity() {
         container.addView(body)
         wManager.addView(container, params)
         panelView = container
-    }private fun tracePhotoAndDraw(src: Bitmap, titleView: TextView) {
+    }
+private fun tracePhotoAndDraw(file: File, titleView: TextView) {
         Thread {
             try {
+                val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@Thread
                 val grid = 64
                 val ratio = src.height.toFloat() / src.width.toFloat().coerceAtLeast(1f)
                 val rows = (grid * ratio).toInt().coerceIn(24, 90)
                 val scaled = Bitmap.createScaledBitmap(src, grid, rows, true)
+                src.recycle()
 
                 val gray = Array(rows) { y ->
                     IntArray(grid) { x ->
@@ -296,6 +333,7 @@ class MainActivity : AppCompatActivity() {
                         (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100
                     }
                 }
+                scaled.recycle()
 
                 val edge = Array(rows) { BooleanArray(grid) }
                 for (y in 1 until rows - 1) {

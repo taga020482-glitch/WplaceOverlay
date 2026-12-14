@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         layout.setBackgroundColor(0xFF080B12.toInt())
 
         val title = TextView(this)
-        title.text = "AI AUTO DRAW // FULL COLOR"
+        title.text = "AI AUTO DRAW V2 // UNLIMITED"
         title.textSize = 19f
         title.setTextColor(0xFF00FF88.toInt())
         title.setPadding(0, 0, 0, 24)
@@ -138,7 +138,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     var sample = 1
-                    while (optsBounds.outWidth / sample > 720 || optsBounds.outHeight / sample > 720) {
+                    while (optsBounds.outWidth / sample > 800 || optsBounds.outHeight / sample > 800) {
                         sample *= 2
                     }
 
@@ -179,7 +179,7 @@ class DrawAccessibilityService : AccessibilityService() {
     private var isDrawing = false
 
     private var drawMode = 0
-    private var detailLevel = 1
+    private var detailLevel = 2
     private var speedLevel = 1
     private var useAutoColor = false
 
@@ -259,10 +259,10 @@ class DrawAccessibilityService : AccessibilityService() {
                         palX2 = p.x + 20f
                         palY2 = p.y + 20f
                         useAutoColor = true
-                        btnColor.text = "Цвет: ВКЛ"
+                        btnColor.text = "Цвет:ВКЛ"
                         try { wManager.removeView(marker) } catch (ex: Exception) {}
                         targetView = null
-                        Toast.makeText(this, "Палитра настроена! ИИ сам будет менять цвета", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Палитра настроена!", Toast.LENGTH_SHORT).show()
                     }
                 }
                 true
@@ -305,7 +305,7 @@ class DrawAccessibilityService : AccessibilityService() {
         header.gravity = Gravity.CENTER_VERTICAL
 
         val title = TextView(this)
-        title.text = "AI COLOR ARTIST (перетащи)"
+        title.text = "AI COLOR ARTIST V2 (перетащи)"
         title.textSize = 12f
         title.setTextColor(0xFF00FF88.toInt())
         title.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -350,7 +350,7 @@ class DrawAccessibilityService : AccessibilityService() {
         }
 
         val btnDetail = Button(this)
-        btnDetail.text = "Дет:Выс"
+        btnDetail.text = "Дет:Макс"
         btnDetail.textSize = 10f
         btnDetail.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnDetail.setOnClickListener {
@@ -373,7 +373,7 @@ class DrawAccessibilityService : AccessibilityService() {
         btnColor.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnColor.setOnClickListener {
             if (!useAutoColor) {
-                Toast.makeText(this, "Открой палитру цветов в рисовалке и укажи 2 края!", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Открой палитру цветов и укажи 2 края!", Toast.LENGTH_LONG).show()
                 startPaletteCalibration(btnColor)
             } else {
                 useAutoColor = false
@@ -409,7 +409,7 @@ class DrawAccessibilityService : AccessibilityService() {
                 minimized = true
                 body.visibility = View.GONE
                 btnMin.text = "+"
-                title.text = "AI: Анализ цветов и контуров..."
+                title.text = "AI: Сканирую всё фото..."
                 processPhotoAndDraw(file, title)
             }
         }
@@ -488,10 +488,10 @@ class DrawAccessibilityService : AccessibilityService() {
         Thread {
             try {
                 val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@Thread
-                val maxSide = if (detailLevel == 0) 110 else if (detailLevel == 1) 165 else 230
+                val maxSide = if (detailLevel == 0) 140 else if (detailLevel == 1) 210 else 300
                 val isTall = src.height >= src.width
-                val grid = if (isTall) (maxSide * (src.width.toFloat() / src.height.toFloat())).toInt().coerceAtLeast(50) else maxSide
-                val rows = if (isTall) maxSide else (maxSide * (src.height.toFloat() / src.width.toFloat())).toInt().coerceAtLeast(50)
+                val grid = if (isTall) (maxSide * (src.width.toFloat() / src.height.toFloat())).toInt().coerceAtLeast(80) else maxSide
+                val rows = if (isTall) maxSide else (maxSide * (src.height.toFloat() / src.width.toFloat())).toInt().coerceAtLeast(80)
 
                 val scaled = Bitmap.createScaledBitmap(src, grid, rows, true)
                 src.recycle()
@@ -520,10 +520,10 @@ class DrawAccessibilityService : AccessibilityService() {
                     while (y < rows - 1) {
                         var x = 1
                         while (x < grid - 1) {
-                            if (gray[y][x] < 215) {
+                            if (gray[y][x] < 225) {
                                 val cIdx = classifyPixelColor(pixels[y][x])
                                 val startX = x
-                                while (x < grid - 1 && gray[y][x] < 215 && classifyPixelColor(pixels[y][x]) == cIdx) {
+                                while (x < grid - 1 && gray[y][x] < 225 && classifyPixelColor(pixels[y][x]) == cIdx) {
                                     x += step
                                 }
                                 val endX = (x - step).coerceAtLeast(startX)
@@ -541,7 +541,7 @@ class DrawAccessibilityService : AccessibilityService() {
                     }
                 } else {
                     val edge = Array(rows) { BooleanArray(grid) }
-                    val sens = if (detailLevel == 2) 16 else if (detailLevel == 1) 22 else 30
+                    val sens = if (detailLevel == 2) 4 else if (detailLevel == 1) 8 else 14
                     for (y in 1 until rows - 1) {
                         for (x in 1 until grid - 1) {
                             val gx = -gray[y - 1][x - 1] + gray[y - 1][x + 1] - 2 * gray[y][x - 1] + 2 * gray[y][x + 1] - gray[y + 1][x - 1] + gray[y + 1][x + 1]
@@ -576,7 +576,7 @@ class DrawAccessibilityService : AccessibilityService() {
                                             cx = nx; cy = ny; found = true; break
                                         }
                                     }
-                                    if (!found || line.length() >= 300) break
+                                    if (!found || line.length() >= 450) break
                                 }
                                 if (line.length() >= 2) colorBuckets[cIdx].put(line)
                             }
@@ -677,90 +677,93 @@ class DrawAccessibilityService : AccessibilityService() {
         }, null)
     }
 
-    private fun executeColoredStrokes(strokes: JSONArray, index: Int, titleView: TextView, aspect: Float) {
-        if (!isDrawing || index >= strokes.length()) {
-            handler.post {
-                isDrawing = false
-                titleView.text = "AI: Готово (" + strokes.length() + " лин.)!"
+    private fun executeColoredStrokes(strokes: JSONArray, startIndex: Int, titleView: TextView, aspect: Float) {
+        var index = startIndex
+
+        fun stepNext() {
+            if (!isDrawing || index >= strokes.length()) {
+                handler.post {
+                    isDrawing = false
+                    titleView.text = "AI: Готово (" + strokes.length() + " лин.)!"
+                }
+                return
             }
-            return
-        }
 
-        val item = strokes.optJSONObject(index)
-        if (item == null) {
-            executeColoredStrokes(strokes, index + 1, titleView, aspect)
-            return
-        }
-
-        val cIdx = item.optInt("c", 0)
-        if (useAutoColor && cIdx != lastColorIdx) {
-            lastColorIdx = cIdx
-            handler.post {
-                titleView.text = "AI: Меняю цвет (#" + (cIdx + 1) + ")..."
-                tapPaletteColor(cIdx) {
-                    executeColoredStrokes(strokes, index, titleView, aspect)
-                }
+            val item = strokes.optJSONObject(index)
+            if (item == null) {
+                index++
+                handler.post { stepNext() }
+                return
             }
-            return
-        }
 
-        val pts = item.optJSONArray("pts")
-        if (pts == null || pts.length() < 2) {
-            executeColoredStrokes(strokes, index + 1, titleView, aspect)
-            return
-        }
-
-        val dm = resources.displayMetrics
-        val w = dm.widthPixels.toFloat()
-        val h = dm.heightPixels.toFloat()
-
-        val maxW = w * 0.78f
-        val maxH = h * 0.62f
-        val drawW: Float
-        val drawH: Float
-        if (aspect >= 1f) {
-            drawW = maxW
-            drawH = (maxW / aspect).coerceAtMost(maxH)
-        } else {
-            drawH = maxH
-            drawW = (maxH * aspect).coerceAtMost(maxW)
-        }
-        val offsetX = (w - drawW) * 0.5f
-        val offsetY = (h - drawH) * 0.5f
-
-        val path = Path()
-        var valid = 0
-        for (i in 0 until pts.length()) {
-            val pt = pts.optJSONArray(i) ?: continue
-            val nx = pt.optDouble(0, 0.5).toFloat().coerceIn(0.02f, 0.98f)
-            val ny = pt.optDouble(1, 0.5).toFloat().coerceIn(0.02f, 0.98f)
-            val sx = offsetX + nx * drawW
-            val sy = offsetY + ny * drawH
-            if (valid == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
-            valid++
-        }
-
-        if (valid < 2) {
-            executeColoredStrokes(strokes, index + 1, titleView, aspect)
-            return
-        }
-
-        val baseMs = if (speedLevel == 0) 22L else if (speedLevel == 1) 10L else 5L
-        val pauseMs = if (speedLevel == 0) 30L else if (speedLevel == 1) 12L else 4L
-        val dur = (valid * baseMs).coerceIn(22L, 380L)
-        val strokeDesc = GestureDescription.StrokeDescription(path, 0, dur)
-        val gesture = GestureDescription.Builder().addStroke(strokeDesc).build()
-
-        handler.post {
-            titleView.text = "AI: Линия " + (index + 1) + "/" + strokes.length()
-            dispatchGesture(gesture, object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    handler.postDelayed({ executeColoredStrokes(strokes, index + 1, titleView, aspect) }, pauseMs)
+            val cIdx = item.optInt("c", 0)
+            if (useAutoColor && cIdx != lastColorIdx) {
+                lastColorIdx = cIdx
+                handler.post {
+                    titleView.text = "AI: Меняю цвет (#" + (cIdx + 1) + ")..."
+                    tapPaletteColor(cIdx) {
+                        stepNext()
+                    }
                 }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    handler.postDelayed({ executeColoredStrokes(strokes, index + 1, titleView, aspect) }, pauseMs)
-                }
-            }, null)
+                return
+            }
+
+            val pts = item.optJSONArray("pts")
+            if (pts == null || pts.length() < 2) {
+                index++
+                handler.post { stepNext() }
+                return
+            }
+
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels.toFloat()
+            val h = dm.heightPixels.toFloat()
+
+            val drawW = w * 0.86f
+            val drawH = h * 0.62f
+            val offsetX = (w - drawW) * 0.5f
+            val offsetY = (h - drawH) * 0.48f
+
+            val path = Path()
+            var valid = 0
+            for (i in 0 until pts.length()) {
+                val pt = pts.optJSONArray(i) ?: continue
+                val nx = pt.optDouble(0, 0.5).toFloat().coerceIn(0.02f, 0.98f)
+                val ny = pt.optDouble(1, 0.5).toFloat().coerceIn(0.02f, 0.98f)
+                val sx = offsetX + nx * drawW
+                val sy = offsetY + ny * drawH
+                if (valid == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+                valid++
+            }
+
+            if (valid < 2) {
+                index++
+                handler.post { stepNext() }
+                return
+            }
+
+            val baseMs = if (speedLevel == 0) 20L else if (speedLevel == 1) 9L else 4L
+            val pauseMs = if (speedLevel == 0) 25L else if (speedLevel == 1) 10L else 3L
+            val dur = (valid * baseMs).coerceIn(20L, 360L)
+            val strokeDesc = GestureDescription.StrokeDescription(path, 0, dur)
+            val gesture = GestureDescription.Builder().addStroke(strokeDesc).build()
+
+            val currentNum = index + 1
+            index++
+
+            handler.post {
+                titleView.text = "AI: Линия " + currentNum + "/" + strokes.length()
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        handler.postDelayed({ stepNext() }, pauseMs)
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        handler.postDelayed({ stepNext() }, pauseMs)
+                    }
+                }, null)
+            }
         }
+
+        stepNext()
     }
 }

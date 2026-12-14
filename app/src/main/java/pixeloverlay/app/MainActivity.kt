@@ -24,6 +24,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -31,12 +32,32 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Ловим любую ошибку вместо молчаливого вылета
+        Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+            val sw = StringWriter()
+            throwable.printStackTrace(PrintWriter(sw))
+            val errLog = sw.toString()
+            runOnUiThread {
+                val tv = TextView(this)
+                tv.text = "ОШИБКА ЗАПУСКА:\n\n$errLog"
+                tv.setTextColor(Color.RED)
+                tv.textSize = 11f
+                tv.setPadding(24, 24, 24, 24)
+                val scroll = ScrollView(this)
+                scroll.setBackgroundColor(Color.BLACK)
+                scroll.addView(tv)
+                setContentView(scroll)
+            }
+        }
+
         super.onCreate(savedInstanceState)
 
         val layout = LinearLayout(this)
@@ -46,7 +67,7 @@ class MainActivity : AppCompatActivity() {
         layout.setBackgroundColor(0xFF080B12.toInt())
 
         val title = TextView(this)
-        title.text = "AI AUTO DRAW // PHOTO + AI"
+        title.text = "AI AUTO DRAW // SAFE MODE"
         title.textSize = 20f
         title.setTextColor(0xFF00FF88.toInt())
         title.setPadding(0, 0, 0, 24)
@@ -58,7 +79,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Найди 'AI Auto Draw' и включи!", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } catch (e: Exception) {
-                Toast.makeText(this, "Открой Настройки -> Спец. возможности", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -72,7 +93,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Уже разрешено!", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this, "Разреши показ поверх окон в настройках", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -80,32 +101,34 @@ class MainActivity : AppCompatActivity() {
         btnPhoto.text = "3. Выбрать фото из галереи"
         btnPhoto.setOnClickListener {
             try {
-                val i = Intent(Intent.ACTION_PICK)
+                val i = Intent(Intent.ACTION_GET_CONTENT)
                 i.type = "image/*"
+                i.addCategory(Intent.CATEGORY_OPENABLE)
                 @Suppress("DEPRECATION")
                 startActivityForResult(i, 808)
             } catch (e: Exception) {
-                val i2 = Intent(Intent.ACTION_GET_CONTENT)
-                i2.type = "image/*"
-                @Suppress("DEPRECATION")
-                startActivityForResult(i2, 808)
+                Toast.makeText(this, "Ошибка галереи: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
 
         val btnLaunch = Button(this)
         btnLaunch.text = "4. Вывести пульт на экран"
         btnLaunch.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Сначала нажми кнопку 2!", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+            try {
+                if (!Settings.canDrawOverlays(this)) {
+                    Toast.makeText(this, "Сначала нажми кнопку 2!", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val srv = DrawAccessibilityService.instance
+                if (srv == null) {
+                    Toast.makeText(this, "Сначала включи службу в кнопке 1!", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                srv.showDrawPanel()
+                moveTaskToBack(true)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Ошибка пульта: ${e.message}", Toast.LENGTH_LONG).show()
             }
-            val srv = DrawAccessibilityService.instance
-            if (srv == null) {
-                Toast.makeText(this, "Сначала включи службу в кнопке 1!", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            srv.showDrawPanel()
-            moveTaskToBack(true)
         }
 
         layout.addView(title)
@@ -128,7 +151,7 @@ class MainActivity : AppCompatActivity() {
                     contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, optsBounds) }
 
                     var sample = 1
-                    while (optsBounds.outWidth / sample > 512 || optsBounds.outHeight / sample > 512) {
+                    while (optsBounds.outWidth / sample > 400 || optsBounds.outHeight / sample > 400) {
                         sample *= 2
                     }
 
@@ -141,18 +164,19 @@ class MainActivity : AppCompatActivity() {
                         FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
                         bmp.recycle()
                         runOnUiThread {
-                            Toast.makeText(this, "Фото готово! Жми кнопку 4 и затем «По фото»", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Фото сохранено! Жми кнопку 4 и «По фото»", Toast.LENGTH_LONG).show()
                         }
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        Toast.makeText(this, "Ошибка фото: ${e.message}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Ошибка фото: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
             }.start()
         }
     }
-}class DrawAccessibilityService : AccessibilityService() {
+}
+class DrawAccessibilityService : AccessibilityService() {
     companion object {
         var instance: DrawAccessibilityService? = null
     }
@@ -290,7 +314,6 @@ class MainActivity : AppCompatActivity() {
 
         val btnStop = Button(this)
         btnStop.text = "Стоп"
-        btnStop.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnStop.setOnClickListener {
             isDrawing = false
             title.text = "AI ARTIST (стоп)"
@@ -316,8 +339,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(body)
         wManager.addView(container, params)
         panelView = container
-    }
-private fun tracePhotoAndDraw(file: File, titleView: TextView) {
+    }private fun tracePhotoAndDraw(file: File, titleView: TextView) {
         Thread {
             try {
                 val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@Thread

@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity() {
             val errLog = sw.toString()
             runOnUiThread {
                 val tv = TextView(this)
-                tv.text = "ОШИБКА:\n\n$errLog"
+                tv.text = "ОШИБКА:\n\n" + errLog
                 tv.setTextColor(Color.RED)
                 tv.textSize = 11f
                 tv.setPadding(24, 24, 24, 24)
@@ -82,7 +82,7 @@ class MainActivity : AppCompatActivity() {
         btnOverlay.text = "2. Разрешить пульт поверх окон"
         btnOverlay.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
             } else {
                 Toast.makeText(this, "Уже разрешено!", Toast.LENGTH_SHORT).show()
             }
@@ -125,13 +125,17 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 808 && resultCode == RESULT_OK && data?.data != null) {
-            val uri = data.data!!
+        if (requestCode == 808 && resultCode == RESULT_OK && data != null) {
+            val uri = data.data ?: return
             Thread {
                 try {
                     val optsBounds = BitmapFactory.Options()
                     optsBounds.inJustDecodeBounds = true
-                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, optsBounds) }
+                    val s1 = contentResolver.openInputStream(uri)
+                    if (s1 != null) {
+                        BitmapFactory.decodeStream(s1, null, optsBounds)
+                        s1.close()
+                    }
 
                     var sample = 1
                     while (optsBounds.outWidth / sample > 720 || optsBounds.outHeight / sample > 720) {
@@ -140,11 +144,15 @@ class MainActivity : AppCompatActivity() {
 
                     val opts = BitmapFactory.Options()
                     opts.inSampleSize = sample
-                    val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                    val s2 = contentResolver.openInputStream(uri)
+                    val bmp = if (s2 != null) BitmapFactory.decodeStream(s2, null, opts) else null
+                    s2?.close()
 
                     if (bmp != null) {
                         val outFile = File(cacheDir, "selected_art.png")
-                        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                        val fos = FileOutputStream(outFile)
+                        bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                        fos.close()
                         bmp.recycle()
                         runOnUiThread {
                             Toast.makeText(this, "Фото загружено! Жми кнопку 4", Toast.LENGTH_LONG).show()
@@ -152,13 +160,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        Toast.makeText(this, "Ошибка фото: ${e.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Ошибка фото: " + e.message, Toast.LENGTH_LONG).show()
                     }
                 }
             }.start()
         }
     }
-}class DrawAccessibilityService : AccessibilityService() {
+}
+class DrawAccessibilityService : AccessibilityService() {
     companion object {
         var instance: DrawAccessibilityService? = null
     }
@@ -168,11 +177,8 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var isDrawing = false
 
-    // Настраиваемые режимы: 0 = Точная копия (Линии + Тени), 1 = Блоки (Пиксели)
     private var drawMode = 0
-    // Детализация: 0 = Средн (80px), 1 = Выс (120px), 2 = Макс (165px)
     private var detailLevel = 1
-    // Скорость: 0 = 1x (плавно), 1 = 2x (быстро), 2 = Турбо
     private var speedLevel = 1
 
     override fun onServiceConnected() {
@@ -188,7 +194,10 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         isDrawing = false
         instance = null
-        panelView?.let { try { wm?.removeView(it) } catch (e: Exception) {} }
+        val pv = panelView
+        if (pv != null) {
+            try { wm?.removeView(pv) } catch (e: Exception) {}
+        }
     }
 
     fun showDrawPanel() {
@@ -258,7 +267,6 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        // Ряд настроек: Режим (Линии/Блоки), Детализация, Скорость
         val optRow = LinearLayout(this)
         optRow.orientation = LinearLayout.HORIZONTAL
 
@@ -277,11 +285,7 @@ class MainActivity : AppCompatActivity() {
         btnDetail.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnDetail.setOnClickListener {
             detailLevel = (detailLevel + 1) % 3
-            btnDetail.text = when (detailLevel) {
-                0 -> "Дет: Средн"
-                1 -> "Дет: Выс"
-                else -> "Дет: Макс"
-            }
+            btnDetail.text = if (detailLevel == 0) "Дет: Средн" else if (detailLevel == 1) "Дет: Выс" else "Дет: Макс"
         }
 
         val btnSpeed = Button(this)
@@ -290,11 +294,7 @@ class MainActivity : AppCompatActivity() {
         btnSpeed.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnSpeed.setOnClickListener {
             speedLevel = (speedLevel + 1) % 3
-            btnSpeed.text = when (speedLevel) {
-                0 -> "Скор: 1x"
-                1 -> "Скор: 2x"
-                else -> "Скор: Турбо"
-            }
+            btnSpeed.text = if (speedLevel == 0) "Скор: 1x" else if (speedLevel == 1) "Скор: 2x" else "Скор: Турбо"
         }
 
         optRow.addView(btnMode)
@@ -376,12 +376,135 @@ class MainActivity : AppCompatActivity() {
         container.addView(body)
         wManager.addView(container, params)
         panelView = container
-    }private fun generateAndDraw(prompt: String, titleView: TextView) {
+    }
+private fun processPhotoAndDraw(file: File, titleView: TextView) {
+        Thread {
+            try {
+                val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@Thread
+                val grid = if (detailLevel == 0) 72 else if (detailLevel == 1) 115 else 160
+                val ratio = src.height.toFloat() / src.width.toFloat().coerceAtLeast(1f)
+                val rows = (grid * ratio).toInt().coerceIn(32, 220)
+                val scaled = Bitmap.createScaledBitmap(src, grid, rows, true)
+                src.recycle()
+
+                val gray = Array(rows) { y ->
+                    IntArray(grid) { x ->
+                        val c = scaled.getPixel(x, y)
+                        (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100
+                    }
+                }
+                scaled.recycle()
+
+                val strokes = JSONArray()
+
+                if (drawMode == 1) {
+                    val step = if (detailLevel == 2) 1 else 2
+                    var y = 1
+                    while (y < rows - 1) {
+                        var x = 1
+                        while (x < grid - 1) {
+                            val lum = gray[y][x]
+                            if (lum < 175) {
+                                val startX = x
+                                while (x < grid - 1 && gray[y][x] < 175) {
+                                    x += step
+                                }
+                                val endX = (x - step).coerceAtLeast(startX)
+                                val blockStroke = JSONArray()
+                                val p1 = JSONArray(); p1.put(startX.toDouble() / grid); p1.put(y.toDouble() / rows)
+                                val p2 = JSONArray(); p2.put((endX + 0.4) / grid); p2.put(y.toDouble() / rows)
+                                blockStroke.put(p1)
+                                blockStroke.put(p2)
+                                strokes.put(blockStroke)
+                            } else {
+                                x += step
+                            }
+                        }
+                        y += step
+                    }
+                } else {
+                    val edge = Array(rows) { BooleanArray(grid) }
+                    val sens = if (detailLevel == 2) 18 else 24
+                    for (y in 1 until rows - 1) {
+                        for (x in 1 until grid - 1) {
+                            val gx = -gray[y - 1][x - 1] + gray[y - 1][x + 1] - 2 * gray[y][x - 1] + 2 * gray[y][x + 1] - gray[y + 1][x - 1] + gray[y + 1][x + 1]
+                            val gy = -gray[y - 1][x - 1] - 2 * gray[y - 1][x] - gray[y - 1][x + 1] + gray[y + 1][x - 1] + 2 * gray[y + 1][x] + gray[y + 1][x + 1]
+                            if (abs(gx) + abs(gy) > sens * 3) edge[y][x] = true
+                        }
+                    }
+
+                    val visited = Array(rows) { BooleanArray(grid) }
+                    val dirs = arrayOf(
+                        intArrayOf(1, 0), intArrayOf(1, 1), intArrayOf(0, 1), intArrayOf(-1, 1),
+                        intArrayOf(-1, 0), intArrayOf(-1, -1), intArrayOf(0, -1), intArrayOf(1, -1)
+                    )
+
+                    for (y in 1 until rows - 1) {
+                        for (x in 1 until grid - 1) {
+                            if (edge[y][x] && !visited[y][x]) {
+                                val line = JSONArray()
+                                var cx = x; var cy = y
+                                while (true) {
+                                    visited[cy][cx] = true
+                                    val pt = JSONArray()
+                                    pt.put(cx.toDouble() / grid.toDouble())
+                                    pt.put(cy.toDouble() / rows.toDouble())
+                                    line.put(pt)
+
+                                    var found = false
+                                    for (d in dirs) {
+                                        val nx = cx + d[0]; val ny = cy + d[1]
+                                        if (nx in 1 until grid - 1 && ny in 1 until rows - 1 && edge[ny][nx] && !visited[ny][nx]) {
+                                            cx = nx; cy = ny; found = true; break
+                                        }
+                                    }
+                                    if (!found || line.length() >= 35) break
+                                }
+                                if (line.length() >= 2) strokes.put(line)
+                            }
+                        }
+                    }
+
+                    val shadeStep = if (detailLevel == 2) 2 else 3
+                    var sy = 2
+                    while (sy < rows - 2) {
+                        var sx = 2
+                        while (sx < grid - 2) {
+                            if (gray[sy][sx] < 95) {
+                                val shadeLine = JSONArray()
+                                var cx = sx; var cy = sy
+                                while (cx < grid - 2 && cy < rows - 2 && gray[cy][cx] < 95 && shadeLine.length() < 12) {
+                                    val pt = JSONArray()
+                                    pt.put(cx.toDouble() / grid.toDouble())
+                                    pt.put(cy.toDouble() / rows.toDouble())
+                                    shadeLine.put(pt)
+                                    cx += 1; cy += 1
+                                }
+                                if (shadeLine.length() >= 2) strokes.put(shadeLine)
+                                sx += shadeStep * 2
+                            } else {
+                                sx += shadeStep
+                            }
+                        }
+                        sy += shadeStep
+                    }
+                }
+
+                executeStrokesOnScreen(strokes, 0, titleView)
+            } catch (e: Exception) {
+                handler.post {
+                    isDrawing = false
+                    titleView.text = "AI: Ошибка обработки"
+                }
+            }
+        }.start()
+}
+private fun generateAndDraw(prompt: String, titleView: TextView) {
         Thread {
             try {
                 val apiUrl = String(Base64.decode("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
                 val key = "sk_qwKV6FlQMuxpw187l4w9dZsXyCjCezyA"
-                val sys = "Ты художник-иллюстратор. Разбей рисунок '$prompt' на 25-35 плавных векторных штрихов в координатах от 0.15 до 0.85. " +
+                val sys = "Ты художник-иллюстратор. Разбей рисунок '" + prompt + "' на 25-35 плавных векторных штрихов в координатах от 0.15 до 0.85. " +
                     "Верни ТОЛЬКО JSON-массив штрихов без markdown: " +
                     "[[[x1,y1],[x2,y2],[x3,y3]], [[x1,y1],[x2,y2]]]."
 
@@ -391,18 +514,21 @@ class MainActivity : AppCompatActivity() {
                 body.put("max_tokens", 1500)
                 val msgs = JSONArray()
                 val m1 = JSONObject(); m1.put("role", "system"); m1.put("content", sys); msgs.put(m1)
-                val m2 = JSONObject(); m2.put("role", "user"); m2.put("content", "Нарисуй: $prompt"); msgs.put(m2)
+                val m2 = JSONObject(); m2.put("role", "user"); m2.put("content", "Нарисуй: " + prompt); msgs.put(m2)
                 body.put("messages", msgs)
 
                 val conn = URL(apiUrl).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
-                conn.setRequestProperty("Authorization", "Bearer $key")
+                conn.setRequestProperty("Authorization", "Bearer " + key)
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.doOutput = true
                 conn.connectTimeout = 15000
                 conn.readTimeout = 20000
 
-                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                val out = conn.outputStream
+                out.write(body.toString().toByteArray())
+                out.close()
+
                 val respStr = conn.inputStream.bufferedReader().readText()
                 val content = JSONObject(respStr).getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message").getString("content")
@@ -423,7 +549,7 @@ class MainActivity : AppCompatActivity() {
         if (!isDrawing || index >= strokes.length()) {
             handler.post {
                 isDrawing = false
-                titleView.text = "AI: Готово (${strokes.length()} штр.)!"
+                titleView.text = "AI: Готово (" + strokes.length() + " штр.)!"
             }
             return
         }
@@ -451,22 +577,14 @@ class MainActivity : AppCompatActivity() {
             if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
         }
 
-        val baseMs = when (speedLevel) {
-            0 -> 45L
-            1 -> 22L
-            else -> 12L
-        }
-        val pauseMs = when (speedLevel) {
-            0 -> 65L
-            1 -> 30L
-            else -> 15L
-        }
+        val baseMs = if (speedLevel == 0) 45L else if (speedLevel == 1) 22L else 12L
+        val pauseMs = if (speedLevel == 0) 65L else if (speedLevel == 1) 30L else 15L
         val dur = (pts.length() * baseMs).coerceIn(35L, 420L)
         val strokeDesc = GestureDescription.StrokeDescription(path, 0, dur)
         val gesture = GestureDescription.Builder().addStroke(strokeDesc).build()
 
         handler.post {
-            titleView.text = "AI: Штрих ${index + 1}/${strokes.length()}"
+            titleView.text = "AI: Штрих " + (index + 1) + "/" + strokes.length()
             dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
                     handler.postDelayed({ executeStrokesOnScreen(strokes, index + 1, titleView) }, pauseMs)

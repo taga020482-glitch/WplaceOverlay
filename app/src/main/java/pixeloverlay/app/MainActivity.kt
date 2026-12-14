@@ -66,8 +66,8 @@ class MainActivity : AppCompatActivity() {
         layout.setBackgroundColor(0xFF080B12.toInt())
 
         val title = TextView(this)
-        title.text = "AI AUTO DRAW V2 // UNLIMITED"
-        title.textSize = 19f
+        title.text = "AI AUTO DRAW V3 // PRO PORTRAIT"
+        title.textSize = 18f
         title.setTextColor(0xFF00FF88.toInt())
         title.setPadding(0, 0, 0, 24)
 
@@ -166,8 +166,7 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
     }
-}
-class DrawAccessibilityService : AccessibilityService() {
+} class DrawAccessibilityService : AccessibilityService() {
     companion object {
         var instance: DrawAccessibilityService? = null
     }
@@ -179,7 +178,7 @@ class DrawAccessibilityService : AccessibilityService() {
     private var isDrawing = false
 
     private var drawMode = 0
-    private var detailLevel = 2
+    private var detailLevel = 1
     private var speedLevel = 1
     private var useAutoColor = false
 
@@ -269,8 +268,7 @@ class DrawAccessibilityService : AccessibilityService() {
             } else false
         }
         wManager.addView(marker, p)
-    }
-    fun showDrawPanel() {
+    } fun showDrawPanel() {
         if (panelView != null) return
         val wManager = wm ?: return
         val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -305,7 +303,7 @@ class DrawAccessibilityService : AccessibilityService() {
         header.gravity = Gravity.CENTER_VERTICAL
 
         val title = TextView(this)
-        title.text = "AI COLOR ARTIST V2 (перетащи)"
+        title.text = "AI ARTIST V3 (перетащи)"
         title.textSize = 12f
         title.setTextColor(0xFF00FF88.toInt())
         title.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -350,7 +348,7 @@ class DrawAccessibilityService : AccessibilityService() {
         }
 
         val btnDetail = Button(this)
-        btnDetail.text = "Дет:Макс"
+        btnDetail.text = "Дет:Выс"
         btnDetail.textSize = 10f
         btnDetail.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         btnDetail.setOnClickListener {
@@ -409,7 +407,7 @@ class DrawAccessibilityService : AccessibilityService() {
                 minimized = true
                 body.visibility = View.GONE
                 btnMin.text = "+"
-                title.text = "AI: Сканирую всё фото..."
+                title.text = "AI: Авто-контраст и поиск черт..."
                 processPhotoAndDraw(file, title)
             }
         }
@@ -465,8 +463,7 @@ class DrawAccessibilityService : AccessibilityService() {
         container.addView(body)
         wManager.addView(container, params)
         panelView = container
-    }
-    private fun classifyPixelColor(pixel: Int): Int {
+    } private fun classifyPixelColor(pixel: Int): Int {
         val r = Color.red(pixel)
         val g = Color.green(pixel)
         val b = Color.blue(pixel)
@@ -488,10 +485,10 @@ class DrawAccessibilityService : AccessibilityService() {
         Thread {
             try {
                 val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@Thread
-                val maxSide = if (detailLevel == 0) 140 else if (detailLevel == 1) 210 else 300
+                val maxSide = if (detailLevel == 0) 130 else if (detailLevel == 1) 190 else 250
                 val isTall = src.height >= src.width
-                val grid = if (isTall) (maxSide * (src.width.toFloat() / src.height.toFloat())).toInt().coerceAtLeast(80) else maxSide
-                val rows = if (isTall) maxSide else (maxSide * (src.height.toFloat() / src.width.toFloat())).toInt().coerceAtLeast(80)
+                val grid = if (isTall) (maxSide * (src.width.toFloat() / src.height.toFloat())).toInt().coerceAtLeast(70) else maxSide
+                val rows = if (isTall) maxSide else (maxSide * (src.height.toFloat() / src.width.toFloat())).toInt().coerceAtLeast(70)
 
                 val scaled = Bitmap.createScaledBitmap(src, grid, rows, true)
                 src.recycle()
@@ -505,10 +502,27 @@ class DrawAccessibilityService : AccessibilityService() {
                 }
                 scaled.recycle()
 
+                var minLum = 255
+                var maxLum = 0
+                for (y in 0 until rows) {
+                    for (x in 0 until grid) {
+                        val v = rawGray[y][x]
+                        if (v < minLum) minLum = v
+                        if (v > maxLum) maxLum = v
+                    }
+                }
+                val span = (maxLum - minLum).coerceAtLeast(1)
+
+                val normGray = Array(rows) { y ->
+                    IntArray(grid) { x ->
+                        ((rawGray[y][x] - minLum) * 255) / span
+                    }
+                }
+
                 val gray = Array(rows) { y ->
                     IntArray(grid) { x ->
-                        if (y == 0 || y == rows - 1 || x == 0 || x == grid - 1) rawGray[y][x]
-                        else (rawGray[y - 1][x] + rawGray[y + 1][x] + rawGray[y][x - 1] + rawGray[y][x + 1] + rawGray[y][x] * 2) / 6
+                        if (y == 0 || y == rows - 1 || x == 0 || x == grid - 1) normGray[y][x]
+                        else (normGray[y - 1][x] + normGray[y + 1][x] + normGray[y][x - 1] + normGray[y][x + 1] + normGray[y][x] * 2) / 6
                     }
                 }
 
@@ -520,10 +534,10 @@ class DrawAccessibilityService : AccessibilityService() {
                     while (y < rows - 1) {
                         var x = 1
                         while (x < grid - 1) {
-                            if (gray[y][x] < 225) {
+                            if (gray[y][x] < 210) {
                                 val cIdx = classifyPixelColor(pixels[y][x])
                                 val startX = x
-                                while (x < grid - 1 && gray[y][x] < 225 && classifyPixelColor(pixels[y][x]) == cIdx) {
+                                while (x < grid - 1 && gray[y][x] < 210 && classifyPixelColor(pixels[y][x]) == cIdx) {
                                     x += step
                                 }
                                 val endX = (x - step).coerceAtLeast(startX)
@@ -540,19 +554,35 @@ class DrawAccessibilityService : AccessibilityService() {
                         y += step
                     }
                 } else {
-                    val edge = Array(rows) { BooleanArray(grid) }
-                    val sens = if (detailLevel == 2) 4 else if (detailLevel == 1) 8 else 14
+                    val gradMap = Array(rows) { IntArray(grid) }
                     for (y in 1 until rows - 1) {
                         for (x in 1 until grid - 1) {
                             val gx = -gray[y - 1][x - 1] + gray[y - 1][x + 1] - 2 * gray[y][x - 1] + 2 * gray[y][x + 1] - gray[y + 1][x - 1] + gray[y + 1][x + 1]
                             val gy = -gray[y - 1][x - 1] - 2 * gray[y - 1][x] - gray[y - 1][x + 1] + gray[y + 1][x - 1] + 2 * gray[y + 1][x] + gray[y + 1][x + 1]
-                            if (abs(gx) + abs(gy) > sens * 3) edge[y][x] = true
+                            gradMap[y][x] = abs(gx) + abs(gy)
                         }
+                    }
+
+                    var thresh = if (detailLevel == 2) 48 else if (detailLevel == 1) 68 else 90
+                    var edge = Array(rows) { BooleanArray(grid) }
+                    for (attempt in 0..4) {
+                        edge = Array(rows) { BooleanArray(grid) }
+                        var countPts = 0
+                        for (y in 1 until rows - 1) {
+                            for (x in 1 until grid - 1) {
+                                if (gradMap[y][x] > thresh) {
+                                    edge[y][x] = true
+                                    countPts++
+                                }
+                            }
+                        }
+                        if (countPts >= (grid * rows) / 14 || thresh <= 18) break
+                        thresh = (thresh * 0.72).toInt()
                     }
 
                     val visited = Array(rows) { BooleanArray(grid) }
                     val dirs = arrayOf(
-                        intArrayOf(1, 0), intArrayOf(1, 1), intArrayOf(0, 1), intArrayOf(-1, 1),
+                        intArrayOf(1, 1), intArrayOf(-1, 1), intArrayOf(0, 1), intArrayOf(1, 0),
                         intArrayOf(-1, 0), intArrayOf(-1, -1), intArrayOf(0, -1), intArrayOf(1, -1)
                     )
 
@@ -576,7 +606,7 @@ class DrawAccessibilityService : AccessibilityService() {
                                             cx = nx; cy = ny; found = true; break
                                         }
                                     }
-                                    if (!found || line.length() >= 450) break
+                                    if (!found || line.length() >= 80) break
                                 }
                                 if (line.length() >= 2) colorBuckets[cIdx].put(line)
                             }
@@ -604,8 +634,7 @@ class DrawAccessibilityService : AccessibilityService() {
                 }
             }
         }.start()
-    }
-    private fun generateAndDraw(prompt: String, titleView: TextView) {
+    } private fun generateAndDraw(prompt: String, titleView: TextView) {
         Thread {
             try {
                 val apiUrl = String(Base64.decode("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL3YxL2NoYXQvY29tcGxldGlvbnM=", Base64.DEFAULT))
@@ -719,8 +748,17 @@ class DrawAccessibilityService : AccessibilityService() {
             val w = dm.widthPixels.toFloat()
             val h = dm.heightPixels.toFloat()
 
-            val drawW = w * 0.86f
-            val drawH = h * 0.62f
+            val maxW = w * 0.76f
+            val maxH = h * 0.46f
+            val drawW: Float
+            val drawH: Float
+            if (aspect >= 1f) {
+                drawW = maxW
+                drawH = (maxW / aspect).coerceAtMost(maxH)
+            } else {
+                drawH = maxH
+                drawW = (maxH * aspect).coerceAtMost(maxW)
+            }
             val offsetX = (w - drawW) * 0.5f
             val offsetY = (h - drawH) * 0.48f
 
